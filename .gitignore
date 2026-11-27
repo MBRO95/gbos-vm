@@ -5,3 +5,4 @@ download-cache/
 __pycache__/
 .DS_Store
 dist/
+quartz-recovery.bin

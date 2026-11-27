@@ -7,6 +7,7 @@ WORK="${GOOGLEBOOK_WORK:-$ROOT/work}"
 BUILD_REQUIREMENTS="${GBOS_BUILD_REQUIREMENTS:-$ROOT/host/requirements-build.txt}"
 [ -f "$BUILD_REQUIREMENTS" ] || BUILD_REQUIREMENTS="$ROOT/requirements-build.txt"
 # UTM 5.0.7 beta app bundle: supplies QEMU and the epoxy, Vulkan, MoltenVK and ANGLE frameworks.
+# UTM 5.0.9-2 app bundle: supplies QEMU and the epoxy, Vulkan, MoltenVK and ANGLE frameworks.
 UTM_BETA_APP="${UTM_BETA_APP:-$WORK/UTM-beta/UTM.app}"
 # Mesa source tree: supplies Khronos headers for the host build and is the guest driver source.
 MESA_SRC="${MESA_SRC:-$WORK/src/mesa-26.2.4}"
@@ -128,14 +129,19 @@ fetch() { # url dest sha256
   local got; got="$(shasum -a 256 "$2" | cut -d' ' -f1)"
   [ "$got" = "$3" ] || die "checksum mismatch for $2 (got $got)"
 }
-GOOGLEBOOK_URL="https://dl.google.com/device/recovery/quartz-user/16471258/recovery.zip"
-GOOGLEBOOK_ZIP_SHA256="3ba358a46c3c61d1a8b4b34e81c11227d7b45207e90440556fb77b6e021c9363"
-GOOGLEBOOK_RAW_SHA256="9e8674c98796f78b2abe9d5ee0bdd3f31602bd452e3c2799f647849beb53b0c5"
+# GOOGLEBOOK_URL="https://dl.google.com/device/recovery/quartz-user/16471258/recovery.zip"
+# GOOGLEBOOK_ZIP_SHA256="3ba358a46c3c61d1a8b4b34e81c11227d7b45207e90440556fb77b6e021c9363"
+# GOOGLEBOOK_RAW_SHA256="9e8674c98796f78b2abe9d5ee0bdd3f31602bd452e3c2799f647849beb53b0c5"
+GOOGLEBOOK_LOCAL_IMAGE="${GOOGLEBOOK_LOCAL_IMAGE:-$ROOT/quartz-recovery.bin}"
 CUTTLEFISH_BUILD="16373615"
 CUTTLEFISH_ZIP="aosp_cf_arm64_only_phone-img-16373615.zip"
 CUTTLEFISH_SHA256="051caf8072ba9fb417e05999de2984752e44e13ce70b6c49c669f0a73db85c18"
-UTM_DMG_URL="https://github.com/utmapp/UTM/releases/download/v5.0.7/UTM.dmg"
-UTM_DMG_SHA256="80c2161cae4c1711ae364ed99de8a0e92396287abf85eb583426c7627d039ad9"
+# UTM_DMG_URL="https://github.com/utmapp/UTM/releases/download/v5.0.7/UTM.dmg"
+# UTM_DMG_SHA256="80c2161cae4c1711ae364ed99de8a0e92396287abf85eb583426c7627d039ad9"
+UTM_VERSION="5.0.9"
+UTM_BUILD="132"
+UTM_DMG_URL="https://github.com/utmapp/UTM/releases/download/v5.0.9-2/UTM.dmg"
+UTM_DMG_SHA256="1a76ddcf61ab424a5ae1d1b68a16a9b2e84b748716afce905ee77740d8e86127"
 # Large downloads go here; point GOOGLEBOOK_DOWNLOADS at an existing folder to reuse them.
 DOWNLOADS="${GOOGLEBOOK_DOWNLOADS:-$WORK/downloads}"
 # Resumable download of a large file, then checksum verification.
