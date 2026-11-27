@@ -359,10 +359,10 @@ index 1c460fd..6097153 100644
        *out_blob = (struct virgl_context_blob){
           .type = VIRGL_RESOURCE_FD_SHM,
 diff --git a/src/venus/vkr_image.c b/src/venus/vkr_image.c
-index c9d9964..c94ec78 100644
+index c9d9964..ba5f6c8 100644
 --- a/src/venus/vkr_image.c
 +++ b/src/venus/vkr_image.c
-@@ -17,8 +17,11 @@ vkr_image_fix_create_info(struct vkr_device *dev, VkImageCreateInfo *pCreateInfo
+@@ -17,36 +17,55 @@ vkr_image_fix_create_info(struct vkr_device *dev, VkImageCreateInfo *pCreateInfo
  
     VkExternalMemoryImageCreateInfo *ext_create_info =
        vkr_find_struct(pCreateInfo, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO);
@@ -375,7 +375,39 @@ index c9d9964..c94ec78 100644
  }
  
  static VkResult
-@@ -47,6 +50,15 @@ vkr_image_fix_drm_format(struct vkr_device *dev,
+ vkr_image_fix_drm_format(struct vkr_device *dev,
+                          VkImageCreateInfo *pCreateInfo)
+ {
+-   const VkImageDrmFormatModifierExplicitCreateInfoEXT* drm_format_info =
+-            vkr_find_struct(pCreateInfo, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
+-   const VkImageDrmFormatModifierListCreateInfoEXT* drm_format_list =
+-            vkr_find_struct(pCreateInfo, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
++   VkBaseInStructure *prev_explicit = vkr_find_prev_struct(
++      pCreateInfo, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
++   const VkImageDrmFormatModifierExplicitCreateInfoEXT *drm_format_info =
++      prev_explicit ? (const VkImageDrmFormatModifierExplicitCreateInfoEXT *)prev_explicit->pNext
++                    : NULL;
++   VkBaseInStructure *prev_list = vkr_find_prev_struct(
++      pCreateInfo, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
++   const VkImageDrmFormatModifierListCreateInfoEXT *drm_format_list =
++      prev_list ? (const VkImageDrmFormatModifierListCreateInfoEXT *)prev_list->pNext : NULL;
+ 
+    if (pCreateInfo->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT || (!drm_format_info && !drm_format_list)) {
+       return VK_SUCCESS;
+    }
+ 
+    if (drm_format_info && drm_format_info->drmFormatModifier == DRM_FORMAT_MOD_LINEAR) {
++      prev_explicit->pNext = drm_format_info->pNext;
+       pCreateInfo->tiling = VK_IMAGE_TILING_LINEAR;
+       return VK_SUCCESS;
+    }
+ 
+    for (int i = 0; drm_format_list && i < drm_format_list->drmFormatModifierCount; i++) {
+       if (drm_format_list->pDrmFormatModifiers[i] == DRM_FORMAT_MOD_LINEAR) {
++         prev_list->pNext = drm_format_list->pNext;
+          pCreateInfo->tiling = VK_IMAGE_TILING_LINEAR;
+          return VK_SUCCESS;
+       }
     }
  
     vkr_log("only DRM_FORMAT_MOD_LINEAR is supported");
@@ -391,7 +423,7 @@ index c9d9964..c94ec78 100644
     return VK_ERROR_FORMAT_NOT_SUPPORTED;
  }
  
-@@ -59,6 +71,83 @@ vkr_image_emulate_drm_format_modifier_properties(UNUSED struct vkr_device *dev,
+@@ -59,12 +78,93 @@ vkr_image_emulate_drm_format_modifier_properties(UNUSED struct vkr_device *dev,
     return VK_SUCCESS;
  }
  
@@ -475,14 +507,21 @@ index c9d9964..c94ec78 100644
  static void
  vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
                             struct vn_command_vkCreateImage *args)
-@@ -93,7 +182,39 @@ vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
+ {
+    struct vkr_device *dev = vkr_device_from_handle(args->device);
+ 
++   const VkImageDrmFormatModifierExplicitCreateInfoEXT *explicit_layout =
++      vkr_find_struct(args->pCreateInfo,
++                       VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
++
+    vkr_image_fix_create_info(dev, (VkImageCreateInfo *)args->pCreateInfo);
+ 
+    if (!dev->physical_device->EXT_image_drm_format_modifier) {
+@@ -93,7 +193,36 @@ vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
      * situation because the app does not consider the memory external.
      */
  
 -   vkr_image_create_and_add(dispatch->data, args);
-+   const VkImageDrmFormatModifierExplicitCreateInfoEXT *explicit_layout =
-+      vkr_find_struct(args->pCreateInfo,
-+                       VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
 +   const bool validate_layout = explicit_layout && dev->physical_device->is_dma_buf_emulated;
 +   const uint32_t plane_count = vkr_format_plane_count(args->pCreateInfo->format);
 +   if (validate_layout && explicit_layout->drmFormatModifierPlaneCount != plane_count) {
@@ -517,7 +556,7 @@ index c9d9964..c94ec78 100644
  
  static void
 diff --git a/src/venus/vkr_physical_device.c b/src/venus/vkr_physical_device.c
-index 774705e..578fda9 100644
+index 774705e..e598e73 100644
 --- a/src/venus/vkr_physical_device.c
 +++ b/src/venus/vkr_physical_device.c
 @@ -288,6 +288,8 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
@@ -529,15 +568,37 @@ index 774705e..578fda9 100644
        else if (!strcmp(props->extensionName, "VK_KHR_portability_subset"))
           physical_dev->KHR_portability_subset = true;
  
-@@ -315,6 +317,7 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
+@@ -312,9 +314,19 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
+    physical_dev->is_dma_buf_emulated = !physical_dev->EXT_external_memory_dma_buf &&
+                                        !physical_dev->KHR_external_memory_fd &&
+                                        physical_dev->EXT_external_memory_host;
++   const bool host_has_drm_format_modifier = physical_dev->EXT_image_drm_format_modifier;
++   if (physical_dev->is_dma_buf_emulated) {
++      /* Keep emulating DRM format modifiers on macOS SHM interop even when
++       * newer MoltenVK advertises VK_EXT_image_drm_format_modifier: guest
++       * gralloc buffers can have single-plane pitches not aligned to Metal's
++       * 16-byte requirement (e.g. 39x39 BGRA_8888 pitch 156), which MoltenVK's
++       * explicit-modifier vkCreateImage rejects. */
++      physical_dev->EXT_image_drm_format_modifier = false;
++   }
     emulated_count += 2 * physical_dev->is_dma_buf_emulated;
-    emulated_count += !physical_dev->EXT_image_drm_format_modifier;
+-   emulated_count += !physical_dev->EXT_image_drm_format_modifier;
++   emulated_count += !host_has_drm_format_modifier;
     emulated_count += !physical_dev->EXT_queue_family_foreign;
 +   emulated_count += !physical_dev->EXT_provoking_vertex;
     exts = realloc(exts, sizeof(*exts) * (advertised_count + emulated_count));
     if (physical_dev->is_dma_buf_emulated) {
        strcpy(prop.extensionName, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
-@@ -336,6 +339,12 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
+@@ -324,7 +336,7 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
+       prop.specVersion = vkr_extension_get_spec_version(prop.extensionName);
+       exts[advertised_count++] = prop;
+    }
+-   if (!physical_dev->EXT_image_drm_format_modifier) {
++   if (!host_has_drm_format_modifier) {
+       strcpy(prop.extensionName, VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME);
+       prop.specVersion = vkr_extension_get_spec_version(prop.extensionName);
+       exts[advertised_count++] = prop;
+@@ -336,6 +348,12 @@ vkr_physical_device_init_extensions(struct vkr_physical_device *physical_dev)
        exts[advertised_count++] = prop;
     }
  
@@ -550,7 +611,7 @@ index 774705e..578fda9 100644
     if (physical_dev->KHR_external_fence_fd) {
        const VkPhysicalDeviceExternalFenceInfo fence_info = {
           .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_FENCE_INFO,
-@@ -396,16 +405,25 @@ vkr_physical_device_init_queue_family_properties(struct vkr_physical_device *phy
+@@ -396,16 +414,25 @@ vkr_physical_device_init_queue_family_properties(struct vkr_physical_device *phy
  }
  
  static void
@@ -581,7 +642,7 @@ index 774705e..578fda9 100644
        };
      };
  }
-@@ -705,6 +723,15 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
+@@ -705,6 +732,15 @@ vkr_dispatch_vkGetPhysicalDeviceFeatures2(
  
     vn_replace_vkGetPhysicalDeviceFeatures2_args_handle(args);
     vk->GetPhysicalDeviceFeatures2(args->physicalDevice, args->pFeatures);
@@ -597,7 +658,7 @@ index 774705e..578fda9 100644
  }
  
  static void
-@@ -718,6 +745,15 @@ vkr_dispatch_vkGetPhysicalDeviceProperties2(
+@@ -718,6 +754,15 @@ vkr_dispatch_vkGetPhysicalDeviceProperties2(
  
     vn_replace_vkGetPhysicalDeviceProperties2_args_handle(args);
     vk->GetPhysicalDeviceProperties2(args->physicalDevice, args->pProperties);
@@ -613,7 +674,7 @@ index 774705e..578fda9 100644
  }
  
  static void
-@@ -774,7 +810,9 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
+@@ -774,7 +819,9 @@ vkr_dispatch_vkGetPhysicalDeviceFormatProperties2(
        VkDrmFormatModifierPropertiesListEXT* drm_props_list =
           vkr_find_struct(args->pFormatProperties, VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT);
        if (drm_props_list) {
@@ -624,7 +685,7 @@ index 774705e..578fda9 100644
        }
     }
  }
-@@ -859,7 +897,8 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
+@@ -859,7 +906,8 @@ vkr_dispatch_vkGetPhysicalDeviceImageFormatProperties2(
        VkDrmFormatModifierPropertiesListEXT* drm_props_list =
           vkr_find_struct(args->pImageFormatProperties, VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT);
        if (drm_props_list) {
